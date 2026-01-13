@@ -1,6 +1,5 @@
 package uz.khoshimjonov.devtools.ui;
 
-import uz.khoshimjonov.devtools.DevToolsApp;
 import uz.khoshimjonov.devtools.i18n.Messages;
 import uz.khoshimjonov.devtools.port.PortManager;
 
@@ -399,10 +398,6 @@ public class PortsPopupWindow extends JDialog {
         if (result == JOptionPane.YES_OPTION) {
             boolean killed = PortManager.killProcess(portInfo.pid());
             if (killed) {
-                DevToolsApp.getInstance().getTrayManager().showNotification(
-                        Messages.get("app.name"),
-                        Messages.get("ports.killed")
-                );
                 showLoading();
                 loadPortsAsync();
             } else {
