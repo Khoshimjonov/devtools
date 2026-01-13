@@ -3,7 +3,7 @@ package uz.khoshimjonov.devtools.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
-import java.io.*;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,12 +28,19 @@ public class AppConfig {
             Path configPath = Paths.get(CONFIG_FILE);
             if (Files.exists(configPath)) {
                 String json = Files.readString(configPath, StandardCharsets.UTF_8);
-                return GSON.fromJson(json, AppConfig.class);
+                AppConfig config = GSON.fromJson(json, AppConfig.class);
+
+                config.autostart = AutoStartManager.isEnabled();
+
+                return config;
             }
         } catch (Exception e) {
             e.printStackTrace();
         }
-        return new AppConfig();
+
+        AppConfig config = new AppConfig();
+        config.autostart = AutoStartManager.isEnabled();
+        return config;
     }
 
     public void save() {
@@ -62,8 +69,16 @@ public class AppConfig {
     }
 
     public void setAutostart(boolean autostart) {
+        boolean changed = this.autostart != autostart;
         this.autostart = autostart;
-        updateAutostart();
+
+        if (changed) {
+            if (autostart) {
+                AutoStartManager.enable();
+            } else {
+                AutoStartManager.disable();
+            }
+        }
     }
 
     public String getFormatShortcut() {
@@ -104,20 +119,5 @@ public class AppConfig {
 
     public void setNativeKeyCode(int nativeKeyCode) {
         this.nativeKeyCode = nativeKeyCode;
-    }
-
-    private void updateAutostart() {
-        String os = System.getProperty("os.name").toLowerCase();
-        try {
-            if (os.contains("win")) {
-                String jarPath = new File(AppConfig.class.getProtectionDomain().getCodeSource().getLocation().toURI()).getPath();
-                String command = autostart
-                        ? "reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v DevTools /t REG_SZ /d \"javaw -jar \\\"" + jarPath + "\\\"\" /f"
-                        : "reg delete HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v DevTools /f";
-                Runtime.getRuntime().exec(command);
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
     }
 }

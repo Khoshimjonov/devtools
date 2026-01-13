@@ -1,14 +1,16 @@
 package uz.khoshimjonov.devtools.ui;
 
+import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent;
 import uz.khoshimjonov.devtools.DevToolsApp;
 import uz.khoshimjonov.devtools.config.AppConfig;
+import uz.khoshimjonov.devtools.config.AutoStartManager;
 import uz.khoshimjonov.devtools.i18n.Messages;
-import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
-import java.awt.event.*;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
 
 public class SettingsDialog extends JDialog {
 
@@ -102,6 +104,15 @@ public class SettingsDialog extends JDialog {
         autostartCheck = new JCheckBox();
         autostartCheck.setSelected(config.isAutostart());
         autostartCheck.setOpaque(false);
+
+        if (AutoStartManager.isRunningFromIDE()) {
+            autostartCheck.setEnabled(false);
+            autostartCheck.setToolTipText("Autostart is only available in packaged application");
+        } else if (!AutoStartManager.isSupported()) {
+            autostartCheck.setEnabled(false);
+            autostartCheck.setToolTipText("Autostart is not supported on this system");
+        }
+
         return autostartCheck;
     }
 

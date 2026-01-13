@@ -1,8 +1,11 @@
 package uz.khoshimjonov.devtools.port;
 
-import java.io.*;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStreamReader;
 import java.util.*;
-import java.util.regex.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class PortManager {
 
@@ -133,6 +136,34 @@ public class PortManager {
 
             return null;
         }
+
+        public boolean isDebugPort() {
+            if (commandLine == null || commandLine.equals("N/A")) {
+                return false;
+            }
+
+            Pattern jdwpPattern = Pattern.compile("-agentlib:jdwp=.*address=.*:(\\d+)");
+            Matcher matcher = jdwpPattern.matcher(commandLine);
+            if (matcher.find()) {
+                try {
+                    int debugPort = Integer.parseInt(matcher.group(1));
+                    return this.port == debugPort || isNearDebugPort(debugPort);
+                } catch (NumberFormatException e) {
+                    return false;
+                }
+            }
+
+            Pattern debugPattern = Pattern.compile("-Xdebug|-Xrunjdwp|-agentlib:jdwp");
+            if (debugPattern.matcher(commandLine).find()) {
+                return port >= 50000 && port <= 65535;
+            }
+
+            return false;
+        }
+
+        private boolean isNearDebugPort(int debugPort) {
+            return Math.abs(this.port - debugPort) <= 10;
+        }
     }
 
     public static List<PortInfo> getActivePorts() {
@@ -148,13 +179,28 @@ public class PortManager {
                 allPorts = getLinuxPorts();
             }
 
+            Set<Long> seenPids = new HashSet<>();
             Map<Integer, PortInfo> uniquePorts = new LinkedHashMap<>();
+
             for (PortInfo port : allPorts) {
-                if (isDeveloperProcess(port)) {
-                    if (!uniquePorts.containsKey(port.port())) {
-                        uniquePorts.put(port.port(), port);
-                    }
+                if (!isDeveloperProcess(port)) {
+                    continue;
                 }
+
+                if (port.isDebugPort()) {
+                    continue;
+                }
+
+                if (uniquePorts.containsKey(port.port())) {
+                    continue;
+                }
+
+                if (seenPids.contains(port.pid())) {
+                    continue;
+                }
+
+                seenPids.add(port.pid());
+                uniquePorts.put(port.port(), port);
             }
 
             return uniquePorts.values().stream()
@@ -231,13 +277,13 @@ public class PortManager {
         getWindowsWindowTitles(windowTitles);
 
         List<PortInfo> ports = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
+        Set<Integer> seenPorts = new HashSet<>();
 
         Process process = Runtime.getRuntime().exec("netstat -ano");
         BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
 
         String line;
-        Pattern pattern = Pattern.compile("\\s+TCP\\s+(?:[\\d.]+|\\[::\\]|\\[::1\\]|0\\.0\\.0\\.0):(\\d+)\\s+(?:[\\d.]+|\\[::\\]|\\[::1\\]|0\\.0\\.0\\.0):\\d+\\s+LISTENING\\s+(\\d+)");
+        Pattern pattern = Pattern.compile("\\s+TCP\\s+\\S+:(\\d+)\\s+\\S+\\s+LISTENING\\s+(\\d+)");
 
         while ((line = reader.readLine()) != null) {
             Matcher matcher = pattern.matcher(line);
@@ -245,11 +291,10 @@ public class PortManager {
                 int port = Integer.parseInt(matcher.group(1));
                 long pid = Long.parseLong(matcher.group(2));
 
-                String key = port + "-" + pid;
-                if (seen.contains(key)) {
+                if (seenPorts.contains(port)) {
                     continue;
                 }
-                seen.add(key);
+                seenPorts.add(port);
 
                 String name = processNames.getOrDefault(pid, "Unknown");
                 String path = executablePaths.getOrDefault(pid, "N/A");
@@ -385,7 +430,7 @@ public class PortManager {
     private static List<PortInfo> getMacPorts() throws Exception {
         List<PortInfo> ports = new ArrayList<>();
         Map<Long, ProcessDetails> processDetails = getUnixProcessDetails();
-        Set<String> seen = new HashSet<>();
+        Set<Integer> seenPorts = new HashSet<>();
 
         Process process = Runtime.getRuntime().exec(new String[]{"lsof", "-i", "-P", "-n"});
         BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
@@ -400,11 +445,10 @@ public class PortManager {
                 long pid = Long.parseLong(matcher.group(2));
                 int port = Integer.parseInt(matcher.group(3));
 
-                String key = port + "-" + pid;
-                if (seen.contains(key)) {
+                if (seenPorts.contains(port)) {
                     continue;
                 }
-                seen.add(key);
+                seenPorts.add(port);
 
                 ProcessDetails details = processDetails.getOrDefault(pid, new ProcessDetails(name, "N/A", "N/A"));
 
@@ -421,7 +465,7 @@ public class PortManager {
     private static List<PortInfo> getLinuxPorts() throws Exception {
         List<PortInfo> ports = new ArrayList<>();
         Map<Long, ProcessDetails> processDetails = getUnixProcessDetails();
-        Set<String> seen = new HashSet<>();
+        Set<Integer> seenPorts = new HashSet<>();
 
         Process process = Runtime.getRuntime().exec(new String[]{"ss", "-tlnp"});
         BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
@@ -443,11 +487,10 @@ public class PortManager {
                 long pid = Long.parseLong(pidMatcher.group(1));
                 String name = nameMatcher.find() ? nameMatcher.group(1) : "Unknown";
 
-                String key = port + "-" + pid;
-                if (seen.contains(key)) {
+                if (seenPorts.contains(port)) {
                     continue;
                 }
-                seen.add(key);
+                seenPorts.add(port);
 
                 ProcessDetails details = processDetails.getOrDefault(pid, new ProcessDetails(name, "N/A", "N/A"));
 
